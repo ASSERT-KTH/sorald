@@ -54,7 +54,7 @@ jobs:
       - name: Set release version
         run: mvn --no-transfer-progress --batch-mode versions:set -DnewVersion=$NEXT_VERSION -DprocessAllModules
       - name: Commit & Push changes
-        uses: actions-js/push@master
+        uses: actions-js/push@968f4695ca558093eadb24ad83cc5891f47e0cdc # master
         with:
           github_token: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
           message: 'chore: releasing sorald ${{ env.NEXT_VERSION }}'
@@ -66,7 +66,7 @@ jobs:
       - name: Print next version
         run: mvn help:evaluate -Dexpression=project.version -q -DforceStdout | sed 's/-SNAPSHOT//'
       - name: Run JReleaser
-        uses: jreleaser/release-action@v2
+        uses: jreleaser/release-action@97b5e2f0e845de2fe1dbbdf451ac6a21233fafff # v2
         with:
           setup-java: false
           version: 1.5.1
@@ -98,7 +98,7 @@ jobs:
 
       # Commit and push changes
       - name: Commit & Push changes
-        uses: actions-js/push@master
+        uses: actions-js/push@968f4695ca558093eadb24ad83cc5891f47e0cdc # master
         with:
           github_token: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
           message: 'chore: prepare for next development iteration of sorald'
