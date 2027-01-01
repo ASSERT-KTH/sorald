@@ -8,9 +8,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.List;
@@ -56,6 +56,9 @@ public final class SonarLintEngine extends AbstractSonarLintEngine {
     // The order of these initialisations is important as each field is dependent upon the previous
     // one.
     private static final String SONAR_JAVA_PLUGIN_JAR_NAME = "sonar-java-plugin.jar";
+    private static final int MAX_DOWNLOAD_ATTEMPTS = 3;
+    private static final int DOWNLOAD_TIMEOUT_MILLIS = 30_000;
+    private static final long RETRY_DELAY_MILLIS = 2_000;
     private static final Path sonarJavaPlugin = getOrDownloadSonarJavaPlugin().getPath();
     private static final StandaloneGlobalConfiguration globalConfig = buildGlobalConfig();
     private static final LoadedPluginsThatDoesNotCloseLoader loadedPlugins = getLoadedPlugins();
@@ -87,14 +90,65 @@ public final class SonarLintEngine extends AbstractSonarLintEngine {
         }
 
         try {
-            InputStream inputStream = new URL(ConfigLoader.getSonarJavaPluginUrl()).openStream();
-            Files.copy(
-                    inputStream,
-                    Paths.get(sonarJavaPluginFileName),
-                    StandardCopyOption.REPLACE_EXISTING);
-            return new SonarJavaJarHolder(new File(sonarJavaPluginFileName).toPath(), true);
+            downloadWithRetries(
+                    new URL(ConfigLoader.getSonarJavaPluginUrl()), sonarJavaPlugin.toPath());
+            return new SonarJavaJarHolder(sonarJavaPlugin.toPath(), true);
         } catch (IOException e) {
             throw new RuntimeException("Could not download Sonar Java plugin", e); // NOSONAR:S112
+        }
+    }
+
+    /** Download a file, retrying on failure as the remote may be temporarily unavailable. */
+    static void downloadWithRetries(URL url, Path destination) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                download(url, destination);
+                return;
+            } catch (IOException e) {
+                if (attempt == MAX_DOWNLOAD_ATTEMPTS) {
+                    throw e;
+                }
+                waitBeforeRetry(attempt);
+            }
+        }
+    }
+
+    /**
+     * Download to a temporary file and then move it in place, such that an interrupted download
+     * never leaves a corrupt file at the destination.
+     */
+    private static void download(URL url, Path destination) throws IOException {
+        URLConnection connection = url.openConnection();
+        connection.setConnectTimeout(DOWNLOAD_TIMEOUT_MILLIS);
+        connection.setReadTimeout(DOWNLOAD_TIMEOUT_MILLIS);
+
+        Path partialDownload =
+                Files.createTempFile(
+                        destination.toAbsolutePath().getParent(), "download", ".partial");
+        try {
+            try (InputStream inputStream = connection.getInputStream()) {
+                long size =
+                        Files.copy(
+                                inputStream, partialDownload, StandardCopyOption.REPLACE_EXISTING);
+                // the connection does not itself report a prematurely closed response
+                long expectedSize = connection.getContentLengthLong();
+                if (expectedSize != -1 && size != expectedSize) {
+                    throw new IOException(
+                            "Expected " + expectedSize + " bytes from " + url + ", got " + size);
+                }
+            }
+            Files.move(partialDownload, destination, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(partialDownload);
+        }
+    }
+
+    private static void waitBeforeRetry(int attempt) throws IOException {
+        try {
+            Thread.sleep(attempt * RETRY_DELAY_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting to retry download", e);
         }
     }
 

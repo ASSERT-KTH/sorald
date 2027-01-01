@@ -227,7 +227,7 @@ def run_sorald_for_rule(repo: git.Repo, rule_key: str) -> "RepairStats":
     stats_file = workdir / "stats.json"
 
     with restore_head_after(repo):
-        return_code, *_ = soraldwrapper.sorald(
+        return_code, _, stderr = soraldwrapper.sorald(
             "repair",
             source=pathlib.Path(repo.working_dir),
             stats_output_file=workdir / stats_file,
@@ -236,7 +236,8 @@ def run_sorald_for_rule(repo: git.Repo, rule_key: str) -> "RepairStats":
         )
         if return_code != 0:
             print(
-                f"Failed to process {commit_id(repo)} with key {rule_key}",
+                f"Failed to process {commit_id(repo)} with key {rule_key} "
+                f"(exit code {return_code}):\n{stderr.decode(errors='replace')}",
                 file=sys.stderr,
             )
             return RepairStats.empty(rule_key, crash=True)
