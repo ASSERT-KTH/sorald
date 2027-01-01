@@ -99,7 +99,7 @@ public final class SonarLintEngine extends AbstractSonarLintEngine {
     }
 
     /** Download a file, retrying on failure as the remote may be temporarily unavailable. */
-    static void downloadWithRetries(URL url, Path destination) throws IOException {
+    private static void downloadWithRetries(URL url, Path destination) throws IOException {
         for (int attempt = 1; ; attempt++) {
             try {
                 download(url, destination);
